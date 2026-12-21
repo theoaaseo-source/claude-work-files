@@ -6,8 +6,9 @@ import type { WorkFile } from '../types'
 const KEEP = 50
 const SHOW = 10 // 펼쳤을 때 보이는 개수
 const PEEK = 3 // 접었을 때 한 줄에 보이는 개수
-// shape·store 키를 올려 한글이 깨진 채 저장된 옛 목록(files-1)을 버린다
+// files: 이 세션 목록($.state, 새 세션은 빈 목록). all: 모든 세션 누적($.store에 보관)
 const files = atom({ plugin: 'work-files', key: 'files' } as const, [], { shape: 'files-2' })
+const all = atom({ plugin: 'work-files', key: 'all' } as const, [], { shape: 'all-1' })
 const expanded = atom({ plugin: 'work-files', key: 'expanded' } as const, false)
 const STORE_KEY = 'files2'
 
@@ -79,9 +80,8 @@ export const register: Register = (on, options) => {
     root = rootOf(e.cwd, workRoot)
     await $.command.register({ name: 'work-files', description: '작업 문서 목록 펼치기·접기' })
     await $.ui.close({ id: 'work-files' }).catch(() => undefined) // 이전 버전이 연 패널 탭 정리
-    // 세션이 바뀌어도 목록이 남도록 store에서 불러온다
     const saved = ((await $.store.get(STORE_KEY)) as WorkFile[] | undefined) ?? []
-    await update($, files, () => saved)
+    await update($, all, () => saved)
     return next(e)
   }).catch(($, e, next) => next(e))
 
@@ -107,22 +107,27 @@ export const register: Register = (on, options) => {
     const paths = found.filter(p => !SKIP.test(p))
     if (paths.length > 0) {
       const now = await $.clock.now()
-      const list = paths.reduce((l, p) => remember(l, p, now), await read($, files))
-      await update($, files, () => list)
-      await $.store.set(STORE_KEY, list)
+      const add = (l: WorkFile[]) => paths.reduce((acc, p) => remember(acc, p, now), l)
+      await update($, files, add)
+      // 다른 세션이 그사이 쓴 것을 덮지 않게 store의 최신본에 더한다
+      const merged = add(((await $.store.get(STORE_KEY)) as WorkFile[] | undefined) ?? [])
+      await $.store.set(STORE_KEY, merged)
+      await update($, all, () => merged)
     }
     return ran
   }).catch(($, e, next) => next(e))
 
-  // Ponytail 띠처럼 입력창 바로 위 한 줄. 목록이 비면 아무것도 그리지 않는다
+  // Ponytail 띠처럼 입력창 바로 위. 두 목록이 다 비면 아무것도 그리지 않는다
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    const list = await read($, files)
-    if (e.props.hasSurvey || list.length === 0) return next(e)
+    const mine = await read($, files)
+    const every = await read($, all)
+    if (e.props.hasSurvey || (mine.length === 0 && every.length === 0)) return next(e)
 
     const isOpen = await read($, expanded)
     const toggle = () => update($, expanded, x => !x)
     const clear = async () => {
       await update($, files, () => [])
+      await update($, all, () => [])
       await update($, expanded, () => false)
       await $.store.set(STORE_KEY, [])
     }
@@ -134,37 +139,53 @@ export const register: Register = (on, options) => {
         <Box flexDirection="row" alignItems="center" gap={2} width={width}>
           <Text color="suggestion">●</Text>
           <Text dimColor>작업 문서</Text>
-          {list.slice(0, PEEK).map((f, i) => (
+          {mine.length === 0 && <Text dimColor>이 세션에서 만든 문서 없음</Text>}
+          {mine.slice(0, PEEK).map((f, i) => (
             <Button key={`peek-${i}`} plain label={split(f.path).name} onPress={() => open($, f.path, false)} />
           ))}
           <Box flexGrow={1} />
-          <Button key="toggle" plain label={list.length > PEEK ? `목록 ${list.length}` : '목록'} onPress={toggle} />
+          <Button key="toggle" plain label={`목록 ${mine.length}/${every.length}`} onPress={toggle} />
         </Box>
       )
     }
+
+    const half = Math.max(20, Math.floor((width - 2) / 2))
+    const column = (id: string, title: string, list: WorkFile[]) => (
+      <Box key={`col-${id}`} flexDirection="column" gap={1} width={half}>
+        <Text bold>
+          {title} <Text dimColor>{list.length}</Text>
+        </Text>
+        {list.length === 0 && <Text dimColor>없음</Text>}
+        {list.slice(0, SHOW).map((f, i) => {
+          const { name, dir } = split(f.path)
+          return (
+            <Box key={`${id}-row-${i}`} flexDirection="column">
+              <Box flexDirection="row" alignItems="center" gap={1}>
+                <Button key={`${id}-open-${i}`} plain label={name} onPress={() => open($, f.path, false)} />
+                <Box flexGrow={1} />
+                <Button key={`${id}-dir-${i}`} plain dimColor label="폴더" onPress={() => open($, f.path, true)} />
+              </Box>
+              <Text dimColor wrap="truncate-end">{dir}</Text>
+            </Box>
+          )
+        })}
+      </Box>
+    )
 
     return (
       <Box flexDirection="column" gap={1} width={width}>
         <Box flexDirection="row" alignItems="center" gap={2}>
           <Text color="suggestion">●</Text>
           <Text bold>작업 문서</Text>
-          <Text dimColor>{list.length}개 · 이름을 누르면 열립니다</Text>
+          <Text dimColor>이름을 누르면 열립니다</Text>
           <Box flexGrow={1} />
           <Button key="clear" plain dimColor label="비우기" onPress={clear} />
           <Button key="toggle" plain label="접기" onPress={toggle} />
         </Box>
-        {list.slice(0, SHOW).map((f, i) => {
-          const { name, dir } = split(f.path)
-          return (
-            <Box key={`row-${i}`} flexDirection="row" alignItems="center" gap={2}>
-              <Button key={`open-${i}`} plain label={name} onPress={() => open($, f.path, false)} />
-              <Box flexGrow={1} flexShrink={1}>
-                <Text dimColor wrap="truncate-end">{dir}</Text>
-              </Box>
-              <Button key={`dir-${i}`} plain dimColor label="폴더" onPress={() => open($, f.path, true)} />
-            </Box>
-          )
-        })}
+        <Box flexDirection="row" gap={2}>
+          {column('mine', '이 세션', mine)}
+          {column('all', '전체', every)}
+        </Box>
       </Box>
     )
   }).catch(($, e, next) => next(e))

@@ -11,14 +11,18 @@ const BAND = {
 
 type On = Parameters<TestBody>[1]
 
-function engine(on: On, esReads: string[] = []) {
+function engine(on: On, esReads: string[] = [], stored: unknown = undefined) {
   let call = 0
+  let kept = stored
   on('command.register', () => ({ value: { command: 'work-files' } }))
   on('ui.close', () => ({ value: undefined }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('tool.call', () => ({ result: {} }))
-  on('store.get', () => ({ value: undefined }))
-  on('store.set', () => ({ value: { isSet: true, version: 1 } }))
+  on('store.get', () => ({ value: kept }))
+  on('store.set', (_, e) => {
+    kept = e.value
+    return { value: { isSet: true, version: 1 } }
+  })
   on('clock.now', () => ({ value: 1 }))
   on('clock.sleep', () => ({ value: undefined }))
   on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: 'C:\\data' } }))
@@ -69,4 +73,15 @@ test('written and script-made files show in the band; temp files do not', { opti
     expect(await ui.find({ key: 'peek-2' })).toBe(undefined) // 옛날.md·임시 파일은 없음
     await ui.unmount()
   }
+})
+
+test('a new session shows only the stored list under 전체, none under 이 세션', async ($, on) => {
+  engine(on, [], [{ path: 'D:\\Work\\지난주.hwpx', at: 1 }])
+  await $.session.start({ cwd: 'D:\\', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ key: 'peek-0' })).toBe(undefined)
+  await ui.press({ key: 'toggle' })
+  expect(await ui.find({ key: 'all-open-0' })).toBeDefined()
+  expect(await ui.find({ key: 'mine-open-0' })).toBe(undefined)
+  await ui.unmount()
 })

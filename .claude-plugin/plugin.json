@@ -1,6 +1,6 @@
 {
   "name": "work-files",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "A band above the prompt listing the files Claude created or edited; click a name to open it in its default app (Windows).",
   "license": "MIT",
   "types": "./types/index.d.ts",
