@@ -1,0 +1,5 @@
+{
+  "name": "work-files",
+  "owner": { "name": "theoaaseo-source" },
+  "plugins": [{ "name": "work-files", "source": "./" }]
+}

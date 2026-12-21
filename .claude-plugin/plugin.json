@@ -1,0 +1,21 @@
+{
+  "name": "work-files",
+  "version": "0.2.0",
+  "description": "A band above the prompt listing the files Claude created or edited; click a name to open it in its default app (Windows).",
+  "license": "MIT",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "esPath": {
+      "type": "string",
+      "title": "Everything CLI path",
+      "description": "Full path to es.exe (Everything command-line). Used to catch files made by scripts and MCP tools. Empty: es.exe on PATH. Without it, only files Claude writes with Write/Edit are listed.",
+      "default": ""
+    },
+    "workRoot": {
+      "type": "string",
+      "title": "Work folder",
+      "description": "Optional: a folder such as D:\\Work. In a session opened anywhere inside it, the whole folder is watched for new files. Empty: only the session's own folder.",
+      "default": ""
+    }
+  }
+}
